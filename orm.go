@@ -285,9 +285,10 @@ func (s *Sheet[T]) a1Range(suffix string) string {
 }
 
 // fetchAll reads every row (including header) from the sheet.
-func (s *Sheet[T]) fetchAll(ctx context.Context) ([][]interface{}, error) {
+func (s *Sheet[T]) fetchAll(ctx context.Context) ([][]any, error) {
 	resp, err := s.db.svc.Spreadsheets.Values.
-		Get(s.db.spreadsheetID, s.a1Range("")).
+		Get(s.db.spreadsheetID, s.a1Range("A:ZZZ")).
+		ValueRenderOption("FORMATTED_VALUE").
 		Context(ctx).
 		Do()
 	if err != nil {
@@ -297,7 +298,7 @@ func (s *Sheet[T]) fetchAll(ctx context.Context) ([][]interface{}, error) {
 }
 
 // headerIndex maps header string → column index (0-based) from the first row.
-func headerIndex(header []interface{}) map[string]int {
+func headerIndex(header []any) map[string]int {
 	m := make(map[string]int, len(header))
 	for i, h := range header {
 		m[fmt.Sprint(h)] = i
@@ -306,7 +307,7 @@ func headerIndex(header []interface{}) map[string]int {
 }
 
 // unmarshalRow decodes a spreadsheet data row into a new T.
-func (s *Sheet[T]) unmarshalRow(row []interface{}, colIdx map[string]int) (T, error) {
+func (s *Sheet[T]) unmarshalRow(row []any, colIdx map[string]int) (T, error) {
 	var dst T
 	rv := reflect.ValueOf(&dst).Elem()
 
@@ -326,10 +327,10 @@ func (s *Sheet[T]) unmarshalRow(row []interface{}, colIdx map[string]int) (T, er
 	return dst, nil
 }
 
-// marshalRow encodes a T into a row of interface{} in schema order.
-func (s *Sheet[T]) marshalRow(src T) []interface{} {
+// marshalRow encodes a T into a row of any in schema order.
+func (s *Sheet[T]) marshalRow(src T) []any {
 	rv := reflect.ValueOf(src)
-	row := make([]interface{}, len(s.fields))
+	row := make([]any, len(s.fields))
 	for i, fm := range s.fields {
 		row[i] = fieldToCell(rv.Field(fm.index))
 	}
@@ -337,8 +338,8 @@ func (s *Sheet[T]) marshalRow(src T) []interface{} {
 }
 
 // headerRow returns a slice of column header strings in schema order.
-func (s *Sheet[T]) headerRow() []interface{} {
-	row := make([]interface{}, len(s.fields))
+func (s *Sheet[T]) headerRow() []any {
+	row := make([]any, len(s.fields))
 	for i, fm := range s.fields {
 		row[i] = fm.column
 	}
@@ -371,7 +372,7 @@ func (s *Sheet[T]) EnsureHeaders(ctx context.Context) error {
 	}
 
 	vr := &sheets.ValueRange{
-		Values: [][]interface{}{s.headerRow()},
+		Values: [][]any{s.headerRow()},
 	}
 	_, err = s.db.svc.Spreadsheets.Values.
 		Update(s.db.spreadsheetID, s.a1Range("A1"), vr).
@@ -470,7 +471,7 @@ func (s *Sheet[T]) Insert(ctx context.Context, records ...T) error {
 	if len(records) == 0 {
 		return nil
 	}
-	rows := make([][]interface{}, len(records))
+	rows := make([][]any, len(records))
 	for i, r := range records {
 		rows[i] = s.marshalRow(r)
 	}
@@ -519,7 +520,7 @@ func (s *Sheet[T]) Update(ctx context.Context, pred func(T) bool, transform func
 		a1 := fmt.Sprintf("A%d", sheetRow)
 		data = append(data, &sheets.ValueRange{
 			Range:  s.a1Range(a1),
-			Values: [][]interface{}{s.marshalRow(updated)},
+			Values: [][]any{s.marshalRow(updated)},
 		})
 		count++
 	}
